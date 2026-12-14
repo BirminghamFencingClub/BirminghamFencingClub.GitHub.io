@@ -179,13 +179,14 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
   function showErr(m){$("err").textContent=m||""}
   /* ---------- Microsoft Teams / SharePoint (live) ---------- */
   var CONFIG={
-    clientId:"9b6282ae-c849-4b8b-abe9-bdb4a3e971f0",
+    clientId:"c5d1019d-82a3-4771-b728-540cc6cae719",
     tenantId:"ae46cbb4-7e1a-4aea-8868-fe577a652472",
     fileLink:""   /* optional: paste the Teams file link here to prefill the box */
   };
   var SCOPES=["Files.Read.All"], msalApp=null;
 
   function msalReady(){
+    if(location.protocol!=="https:"&&location.hostname!=="localhost"){showErr("Open this page from its own web address (starting https://), not from a preview inside Claude or a file on your computer. Microsoft sign-in only works from a registered address.");return false}
     if(!window.msal){showErr("The Microsoft sign-in library didn’t load. Check the network or content policy.");return false}
     if(/PASTE/.test(CONFIG.clientId)||/PASTE/.test(CONFIG.tenantId)){showErr("Add your clientId and tenantId to the CONFIG block at the top of the script first.");return false}
     if(!msalApp){
@@ -275,7 +276,7 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
   (function(){
     var sv="";try{sv=localStorage.getItem("teamsLink")||""}catch(e){}
     $("tlink").value=CONFIG.fileLink||sv;
-    tStatus("Page version 3");
+    tStatus("Page version 5");
     $("tload").addEventListener("click",fromTeams);
     $("tout").addEventListener("click",function(){
       if(!msalReady())return;
