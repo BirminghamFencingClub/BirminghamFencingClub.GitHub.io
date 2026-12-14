@@ -189,8 +189,25 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
     if(!window.msal){showErr("The Microsoft sign-in library didn’t load. Check the network or content policy.");return false}
     if(/PASTE/.test(CONFIG.clientId)||/PASTE/.test(CONFIG.tenantId)){showErr("Add your clientId and tenantId to the CONFIG block at the top of the script first.");return false}
     if(!msalApp){
+      var A="https://login.microsoftonline.com/"+CONFIG.tenantId.trim();
       msalApp=new msal.PublicClientApplication({
-        auth:{clientId:CONFIG.clientId,authority:"https://login.microsoftonline.com/"+CONFIG.tenantId,redirectUri:location.href.split(/[?#]/)[0]},
+        auth:{
+          clientId:CONFIG.clientId.trim(),
+          authority:A,
+          knownAuthorities:["login.microsoftonline.com"],
+          /* Supplied here so the library does not need its own discovery calls to Microsoft */
+          authorityMetadata:JSON.stringify({
+            authorization_endpoint:A+"/oauth2/v2.0/authorize",
+            token_endpoint:A+"/oauth2/v2.0/token",
+            issuer:A+"/v2.0",
+            end_session_endpoint:A+"/oauth2/v2.0/logout"
+          }),
+          cloudDiscoveryMetadata:JSON.stringify({
+            tenant_discovery_endpoint:A+"/v2.0/.well-known/openid-configuration",
+            metadata:[{preferred_network:"login.microsoftonline.com",preferred_cache:"login.windows.net",aliases:["login.microsoftonline.com","login.windows.net","login.microsoft.com","sts.windows.net"]}]
+          }),
+          redirectUri:location.href.split(/[?#]/)[0]
+        },
         cache:{cacheLocation:"sessionStorage"}
       });
     }
@@ -258,6 +275,7 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
   (function(){
     var sv="";try{sv=localStorage.getItem("teamsLink")||""}catch(e){}
     $("tlink").value=CONFIG.fileLink||sv;
+    tStatus("Page version 3");
     $("tload").addEventListener("click",fromTeams);
     $("tout").addEventListener("click",function(){
       if(!msalReady())return;
