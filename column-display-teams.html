@@ -186,7 +186,7 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
   var SCOPES=["Files.Read.All"], msalApp=null;
 
   function msalReady(){
-    if(location.protocol!=="https:"&&location.hostname!=="localhost"){showErr("Open this page from its own web address (starting https://), not from a preview inside Claude or a file on your computer. Microsoft sign-in only works from a registered address.");return false}
+    if(location.protocol!=="https:"&&location.hostname!=="localhost"){showErr("Open this page from its own web address (starting https://), not from a preview inside Claude or a file on your computer. Microsoft sign-in only works from a registered address. (This page thinks its address is: "+location.href.slice(0,80)+")");return false}
     if(!window.msal){showErr("The Microsoft sign-in library didn’t load. Check the network or content policy.");return false}
     if(/PASTE/.test(CONFIG.clientId)||/PASTE/.test(CONFIG.tenantId)){showErr("Add your clientId and tenantId to the CONFIG block at the top of the script first.");return false}
     if(!msalApp){
@@ -276,7 +276,7 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
   (function(){
     var sv="";try{sv=localStorage.getItem("teamsLink")||""}catch(e){}
     $("tlink").value=CONFIG.fileLink||sv;
-    tStatus("Page version 5");
+    tStatus("Page version 6");
     $("tload").addEventListener("click",fromTeams);
     $("tout").addEventListener("click",function(){
       if(!msalReady())return;
