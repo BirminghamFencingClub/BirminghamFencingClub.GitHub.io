@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Column display</title>
+<meta name="claude:search" content="A tool that opens an Excel (.xlsx) or CSV file in the browser, lets you pick a sheet and a column, and shows the cells from that column as a list or one at a time in big full-screen type, like a slideshow. Runs locally; the file never leaves the browser.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.38.3/lib/msal-browser.min.js"></script>
+<style>
+:root{
+  --bg:#e8eef0; --surface:#f7fafb; --ink:#13232b; --muted:#566a74; --line:#c5d3d9;
+  --accent:#1b7a5a; --accent-ink:#ffffff; --stage:#10211f; --stage-ink:#eaf5f0;
+  color-scheme: light;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e171b; --surface:#16242a; --ink:#e6f0f3; --muted:#8fa5ae; --line:#27393f;
+    --accent:#3fc596; --accent-ink:#06231a; --stage:#050c0b; --stage-ink:#eaf5f0; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e171b; --surface:#16242a; --ink:#e6f0f3; --muted:#8fa5ae; --line:#27393f;
+  --accent:#3fc596; --accent-ink:#06231a; --stage:#050c0b; --stage-ink:#eaf5f0; color-scheme:dark;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Bricolage Grotesque",system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5}
+main{max-width:880px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:clamp(2rem,6vw,3.2rem);font-weight:800;letter-spacing:-.02em;line-height:1.05;margin:0 0 8px}
+.sub{color:var(--muted);margin:0 0 28px;max-width:52ch}
+.drop{display:block;border:2px dashed var(--line);border-radius:14px;padding:36px 20px;text-align:center;background:var(--surface);cursor:pointer}
+.drop.over,.drop:focus-within{border-color:var(--accent)}
+.drop strong{display:block;font-size:1.15rem}
+.drop span{color:var(--muted);font-size:.95rem}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+button,select{font:inherit;color:inherit}
+.btn{background:var(--accent);color:var(--accent-ink);border:0;border-radius:10px;padding:10px 18px;font-weight:600;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn:focus-visible,select:focus-visible,.drop:focus-within,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.link{background:none;border:0;color:var(--accent);text-decoration:underline;cursor:pointer;padding:0;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin:24px 0 8px}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:.9rem;color:var(--muted)}
+select{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-width:150px;max-width:100%}
+.chk{display:flex;gap:8px;align-items:center;font-size:.95rem;padding-bottom:10px}
+.meta{color:var(--muted);margin:18px 0 10px}
+.list{background:var(--surface);border:1px solid var(--line);border-radius:12px;max-height:56vh;overflow:auto;padding:0;margin:0;list-style:none}
+.list li{display:flex;gap:14px;padding:10px 16px;border-bottom:1px solid var(--line);cursor:pointer}
+.list li:last-child{border-bottom:0}
+.list li:hover{background:var(--bg)}
+.list .n{color:var(--muted);min-width:2.5em;text-align:right;font-variant-numeric:tabular-nums}
+.list .v{overflow-wrap:anywhere}
+.tbox{margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.hidden{display:none!important}
+#stage{position:fixed;inset:0;background:var(--stage);color:var(--stage-ink);display:flex;flex-direction:column;z-index:10;
+  padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+#stage .top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px;color:#9db8ae;font-size:.95rem}
+#stage .top .btn.ghost{color:var(--stage-ink);border-color:#3b5650}
+#cell{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;padding:2vw 6vw;font-weight:800;letter-spacing:-.02em;line-height:1.1;overflow-wrap:anywhere;cursor:pointer;user-select:none}
+#stage .bar{height:4px;background:#1f3a34}
+#stage .bar i{display:block;height:100%;width:0;background:var(--accent)}
+#stage .foot{display:flex;justify-content:center;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 18px 18px}
+#stage .foot select{background:#16302b;border-color:#3b5650;color:var(--stage-ink);min-width:0}
+#stage .foot .btn.ghost{color:var(--stage-ink);border-color:#3b5650}
+#lstage{position:fixed;inset:0;background:var(--stage);color:var(--stage-ink);display:flex;flex-direction:column;z-index:11;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+#lstage .top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px;color:#9db8ae}
+#lstage .top .btn.ghost{color:var(--stage-ink);border-color:#3b5650}
+#lcount{display:flex;gap:8px;flex-wrap:wrap}
+#lstage .top .btn.ghost.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+#ldate{margin:0;padding:4px 24px 12px;text-align:center;font-size:clamp(.8rem,2.25vw,1.5rem);font-weight:800;letter-spacing:-.01em;line-height:1.1}
+#lbody{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 24px 24px}
+#lflow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;font-weight:600;line-height:1.3;margin:0;padding:0;list-style:none}
+#lflow li{margin:0;padding:.5em .7em;overflow-wrap:anywhere;background:#cfe8fb;color:#0d2233;border:2px solid #ffd60a;border-radius:.3em}
+#lflow li div+div{font-weight:400;margin-top:.2em}
+#lflow li{cursor:pointer}
+#lflow li:hover{border-color:#ffb703}
+#lflow li:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#lflow li.seen{background:#2f6db5;color:#fff}
+#lflow li.done::after{content:"Confirmed";display:block;font-size:.6em;font-weight:600;margin-top:.3em;color:#e8f2ff}
+#confirm{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:12;padding:20px}
+#confirm .box{background:var(--surface);color:var(--ink);border-radius:16px;padding:26px 24px;max-width:420px;width:100%;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.4)}
+#confirm h2{margin:0 0 6px;font-size:1.3rem}
+#cname{margin:0 0 20px;font-size:1.05rem;color:var(--muted);overflow-wrap:anywhere}
+#confirm .btns{display:flex;gap:12px;justify-content:center}
+#confirm .btns .btn{min-width:110px}
+.err{color:#b3261e;margin-top:12px}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .err{color:#ff9d94}}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Put a column on screen</h1>
+  <p class="sub">Open an Excel or CSV file, choose a column, and show its cells as a list or one at a time in big type. Your file stays in your browser.</p>
+
+  <label class="drop" id="drop">
+    <input type="file" id="file" accept=".xlsx,.xlsm,.xls,.csv,.tsv">
+    <strong>Choose an Excel file, or drop it here</strong>
+    <span>.xlsx, .xls or .csv</span>
+  </label>
+  <p style="margin:12px 0 0"><button class="link" id="sample" type="button">Try it with sample data</button></p>
+  <div class="tbox" id="tbox">
+    <strong>Load from Microsoft Teams / SharePoint</strong>
+    <label class="f" style="margin-top:8px">Link to the Excel file (copy it from Teams: Files, then Copy link)
+      <input type="url" id="tlink" placeholder="https://yourcompany.sharepoint.com/..." style="width:100%;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px">
+    </label>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px">
+      <button class="btn" id="tload" type="button">Sign in and load</button>
+      <button class="btn ghost" id="tout" type="button">Sign out</button>
+      <span id="tstatus" style="color:var(--muted);font-size:.95rem" role="status"></span>
+    </div>
+  </div>
+  <div class="err" id="err" role="alert"></div>
+
+  <section id="controls" class="hidden">
+    <div class="row">
+      <label class="f">Sheet<select id="sheet"></select></label>
+      <label class="f">Column<select id="col"></select></label>
+      <label class="f">Then add, after a comma<select id="col2"></select></label>
+      <label class="chk"><input type="checkbox" id="hdr" checked> First row is a header</label>
+      <label class="chk"><input type="checkbox" id="skip" checked> Skip empty cells</label>
+      <label class="f">Start at row<input type="number" id="startrow" min="1" step="1" value="4" style="width:90px;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px"></label>
+      <label class="f">Stop after last entry starting with<input type="text" id="stopletter" maxlength="1" value="Z" style="width:90px;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px"></label>
+    </div>
+    <div class="row" style="margin-top:4px">
+      <button class="btn" id="showlist" type="button">Show all as a list</button>
+      <button class="btn ghost" id="present" type="button">One at a time</button>
+      <button class="btn ghost" id="copy" type="button">Copy column</button>
+    </div>
+    <p class="meta" id="meta"></p>
+    <ol class="list" id="list" aria-label="Cells in the selected column"></ol>
+  </section>
+</main>
+
+<div id="lstage" class="hidden" role="dialog" aria-label="Full list">
+  <div class="top">
+    <span id="lcount"></span>
+    <span><button class="btn ghost" id="lfull" type="button">Full screen</button> <button class="btn ghost" id="lclose" type="button">Close</button></span>
+  </div>
+  <h2 id="ldate"></h2>
+  <div id="lbody"><ol id="lflow"></ol></div>
+  <div id="confirm" class="hidden" role="alertdialog" aria-modal="true" aria-labelledby="ctitle">
+    <div class="box">
+      <h2 id="ctitle">Are you sure?</h2>
+      <p id="cname"></p>
+      <div class="btns"><button class="btn" id="cyes" type="button">Yes</button><button class="btn ghost" id="cno" type="button">No</button></div>
+    </div>
+  </div>
+</div>
+
+<div id="stage" class="hidden" role="dialog" aria-label="Column display">
+  <div class="top">
+    <span id="pos"></span>
+    <span id="colname"></span>
+    <button class="btn ghost" id="close" type="button">Close</button>
+  </div>
+  <div id="cell" aria-live="polite"></div>
+  <div class="bar"><i id="prog"></i></div>
+  <div class="foot">
+    <button class="btn ghost" id="prev" type="button">Previous</button>
+    <button class="btn" id="play" type="button">Play</button>
+    <button class="btn ghost" id="next" type="button">Next</button>
+    <label class="f" style="color:#9db8ae;flex-direction:row;align-items:center;gap:8px">Every
+      <select id="secs"><option>2</option><option selected>4</option><option>8</option><option>15</option></select> s</label>
+    <button class="btn ghost" id="full" type="button">Full screen</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  var $ = function(id){return document.getElementById(id)};
+  var wb=null, rows=[], items=[], idx=0, timer=null, tick=null, started=0;
+
+  function colLetter(n){var s="";n++;while(n>0){var m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s}
+  function showErr(m){$("err").textContent=m||""}
+  /* ---------- Microsoft Teams / SharePoint (live) ---------- */
+  var CONFIG={
+    clientId:"9b6282ae-c849-4b8b-abe9-bdb4a3e971f0",
+    tenantId:"ae46cbb4-7e1a-4aea-8868-fe577a652472",
+    fileLink:""   /* optional: paste the Teams file link here to prefill the box */
+  };
+  var SCOPES=["Files.Read.All"], msalApp=null;
+
+  function msalReady(){
+    if(!window.msal){showErr("The Microsoft sign-in library didn’t load. Check the network or content policy.");return false}
+    if(/PASTE/.test(CONFIG.clientId)||/PASTE/.test(CONFIG.tenantId)){showErr("Add your clientId and tenantId to the CONFIG block at the top of the script first.");return false}
+    if(!msalApp){
+      msalApp=new msal.PublicClientApplication({
+        auth:{clientId:CONFIG.clientId,authority:"https://login.microsoftonline.com/"+CONFIG.tenantId,redirectUri:location.href.split(/[?#]/)[0]},
+        cache:{cacheLocation:"sessionStorage"}
+      });
+    }
+    return true;
+  }
+  function getToken(){
+    var acc=msalApp.getAllAccounts()[0], p;
+    if(acc){
+      p=msalApp.acquireTokenSilent({scopes:SCOPES,account:acc}).catch(function(){return msalApp.acquireTokenPopup({scopes:SCOPES,account:acc})});
+    }else{
+      p=msalApp.loginPopup({scopes:SCOPES});
+    }
+    return p.then(function(r){return r.accessToken});
+  }
+  function graph(path,token){
+    return fetch("https://graph.microsoft.com/v1.0"+path,{headers:{Authorization:"Bearer "+token}}).then(function(r){
+      if(r.ok)return r.json();
+      return r.json().catch(function(){return {}}).then(function(j){throw new Error((j.error&&j.error.message)||("Microsoft Graph request failed ("+r.status+")"))});
+    });
+  }
+  function encodeShare(url){
+    return "u!"+btoa(unescape(encodeURIComponent(url))).replace(/=+$/,"").replace(/\//g,"_").replace(/\+/g,"-");
+  }
+  function colNum(s){var n=0;for(var i=0;i<s.length;i++)n=n*26+(s.charCodeAt(i)-64);return n}
+  function padRange(addr,text){
+    var a=String(addr).split("!").pop().replace(/\$/g,""), m=/^([A-Z]+)(\d+)/.exec(a);
+    var c0=m?colNum(m[1])-1:0, r0=m?parseInt(m[2],10)-1:0, out=[], pad=[], r, c;
+    for(c=0;c<c0;c++)pad.push("");
+    for(r=0;r<r0;r++)out.push([]);
+    text.forEach(function(row){out.push(pad.concat(row))});
+    return out;
+  }
+  function tStatus(m){$("tstatus").textContent=m||""}
+  function fromTeams(){
+    var link=($("tlink").value||"").trim();
+    if(!link){showErr("Paste the link to the Excel file first.");return}
+    if(!msalReady())return;
+    showErr("");$("tload").disabled=true;tStatus("Signing in…");
+    var token;
+    getToken().then(function(t){
+      token=t;tStatus("Finding the file…");
+      return graph("/shares/"+encodeShare(link)+"/driveItem",token);
+    }).then(function(item){
+      var base="/drives/"+item.parentReference.driveId+"/items/"+item.id+"/workbook";
+      tStatus("Reading the sheets…");
+      return graph(base+"/worksheets?$select=id,name,visibility",token).then(function(ws){
+        var sheets=ws.value.filter(function(s){return s.visibility==="Visible"});
+        return Promise.all(sheets.map(function(s){
+          return graph(base+"/worksheets/"+encodeURIComponent(s.id)+"/usedRange(valuesOnly=true)?$select=address,text",token)
+            .then(function(u){return {name:s.name,aoa:padRange(u.address,u.text)}});
+        }));
+      });
+    }).then(function(list){
+      if(!list.length)throw new Error("That workbook has no visible sheets.");
+      var w=XLSX.utils.book_new();
+      list.forEach(function(s){XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet(s.aoa),s.name.slice(0,31))});
+      load(XLSX.write(w,{type:"array",bookType:"xlsx"}));
+      try{localStorage.setItem("teamsLink",link)}catch(e){}
+      $("tload").textContent="Refresh from Teams";
+      tStatus("Loaded at "+new Date().toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}));
+    }).catch(function(e){
+      tStatus("");showErr((e&&(e.message||e.errorMessage))||"Couldn’t load that file.");
+    }).then(function(){$("tload").disabled=false});
+  }
+  (function(){
+    var sv="";try{sv=localStorage.getItem("teamsLink")||""}catch(e){}
+    $("tlink").value=CONFIG.fileLink||sv;
+    $("tload").addEventListener("click",fromTeams);
+    $("tout").addEventListener("click",function(){
+      if(!msalReady())return;
+      var acc=msalApp.getAllAccounts()[0];
+      if(acc){msalApp.logoutPopup({account:acc}).catch(function(){})}
+      tStatus("Signed out");$("tload").textContent="Sign in and load";
+    });
+  })();
+
+
+  function sheetForDate(d){
+    var dd=d.getDate(), mi=d.getMonth(), yr=d.getFullYear();
+    var days=["sunday","monday","tuesday","wednesday","thursday","friday","saturday"];
+    var abbrs=[["sun"],["mon"],["tue","tues"],["wed","weds"],["thu","thur","thurs"],["fri"],["sat"]];
+    var months=["january","february","march","april","may","june","july","august","september","october","november","december"];
+    var names=wb.SheetNames.map(function(s){return s.toLowerCase()});
+    var k,i;
+    for(k=0;k<names.length;k++){if(names[k].indexOf(days[d.getDay()])>-1)return k}
+    for(k=0;k<names.length;k++){
+      for(i=0;i<abbrs[d.getDay()].length;i++){
+        if(new RegExp("(^|[^a-z])"+abbrs[d.getDay()][i]+"([^a-z]|$)").test(names[k]))return k;
+      }
+    }
+    var p2=function(n){return (n<10?"0":"")+n};
+    var dayRe=new RegExp("(^|\\D)0?"+dd+"(st|nd|rd|th)?(\\D|$)");
+    var numRe=new RegExp("(^|\\D)0?"+dd+"[./\\- ]0?"+(mi+1)+"(\\D|$)");
+    var isoRe=yr+"-"+p2(mi+1)+"-"+p2(dd);
+    for(k=0;k<names.length;k++){
+      var n=names[k];
+      if(n.indexOf(isoRe)>-1||numRe.test(n))return k;
+      if((n.indexOf(months[mi])>-1||n.indexOf(months[mi].slice(0,3))>-1)&&dayRe.test(n))return k;
+    }
+    return -1;
+  }
+
+  function todaySheet(){
+    var now=new Date();
+    for(var back=0;back<=366;back++){
+      var k=sheetForDate(new Date(now.getFullYear(),now.getMonth(),now.getDate()-back));
+      if(k>-1)return k;
+    }
+    return -1;
+  }
+
+  function load(buf){
+    showErr("");
+    try{
+      wb=XLSX.read(buf,{type:"array"});
+    }catch(e){showErr("That file couldn’t be read. Try an .xlsx or .csv file.");return}
+    var sh=$("sheet"); sh.innerHTML="";
+    wb.SheetNames.forEach(function(n,i){var o=document.createElement("option");o.value=i;o.textContent=n;sh.appendChild(o)});
+    $("controls").classList.remove("hidden");
+    var ti=todaySheet(); if(ti>=0)sh.value=String(ti);
+    loadSheet();
+  }
+
+  function loadSheet(){
+    var name=wb.SheetNames[+$("sheet").value];
+    rows=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:false,defval:""});
+    var width=rows.reduce(function(m,r){return Math.max(m,r.length)},0);
+    if(!rows.length||!width){showErr("That sheet is empty. Pick another sheet or file.");$("list").innerHTML="";$("meta").textContent="";return}
+    showErr("");
+    buildCols(width);
+  }
+
+  function buildCols(width){
+    var c=$("col"), prev=c.value; c.innerHTML="";
+    var c2=$("col2"), prev2=c2.value; c2.innerHTML="";
+    var none=document.createElement("option"); none.value="-1"; none.textContent="None"; c2.appendChild(none);
+    var useHdr=$("hdr").checked;
+    for(var i=0;i<width;i++){
+      var o=document.createElement("option"); o.value=i;
+      var h=useHdr&&rows[0]&&String(rows[0][i]||"").trim();
+      o.textContent=colLetter(i)+(h?" – "+h:"");
+      c.appendChild(o); c2.appendChild(o.cloneNode(true));
+    }
+    if(prev!==""&&+prev<width)c.value=prev; else if(width>6)c.value="6";
+    if(prev2!==""&&+prev2<width)c2.value=prev2; else c2.value=width>5?"5":"-1";
+    render();
+  }
+
+  function render(){
+    var i=+$("col").value, j=+$("col2").value, skip=$("skip").checked;
+    var sr=parseInt($("startrow").value,10);
+    var start=(sr>=1)?sr-1:($("hdr").checked?1:0);
+    items=[];
+    for(var r=start;r<rows.length;r++){
+      var cell=function(c){var x=(rows[r]||[])[c];return x==null?"":String(x).trim()};
+      var v=cell(i);
+      if(j>=0){var w=cell(j);v=(v&&w)?v+", "+w:(v||w)}
+      if(skip&&v==="")continue;
+      items.push({row:r+1,val:v,key:cell(i),second:(j>=0?w:"")});
+    }
+    var L=($("stopletter").value||"").trim().toLowerCase(), cut=false;
+    if(L){var last=-1;items.forEach(function(it,k){if(it.key.toLowerCase().indexOf(L)===0)last=k});if(last>=0){items=items.slice(0,last+1);cut=true}}
+    var list=$("list"); list.innerHTML="";
+    var frag=document.createDocumentFragment();
+    items.forEach(function(it,k){
+      var li=document.createElement("li"); li.tabIndex=0;
+      var n=document.createElement("span"); n.className="n"; n.textContent=it.row;
+      var v=document.createElement("span"); v.className="v"; v.textContent=it.val||"(empty)";
+      li.appendChild(n);li.appendChild(v);
+      var open=function(){openStage(k)};
+      li.addEventListener("click",open);
+      li.addEventListener("keydown",function(e){if(e.key==="Enter")open()});
+      frag.appendChild(li);
+    });
+    list.appendChild(frag);
+    $("meta").textContent=items.length+(items.length===1?" cell":" cells")+" in column "+colLetter(i)+(j>=0?", then "+colLetter(j):"")+(sr>=1?", starting at row "+sr:"")+(cut?", stopping at the last entry starting with "+L.toUpperCase():(L?" (no entry starts with "+L.toUpperCase()+", so nothing was cut)":""))+". Select one to start from there.";
+    $("present").disabled=!items.length;$("showlist").disabled=!items.length;
+  }
+
+  /* ---- full list ---- */
+  function fitList(){
+    var f=$("lflow"), b=$("lbody");
+    var size=Math.max(14,Math.min(44,b.clientWidth/28));
+    f.style.fontSize=size+"px";
+    
+  }
+  function buildSheetBtns(){
+    var h=$("lcount"); h.innerHTML="";
+    if(!wb||wb.SheetNames.length<2)return;
+    var cur=+$("sheet").value;
+    wb.SheetNames.forEach(function(name,i){
+      var b=document.createElement("button");b.type="button";
+      b.className="btn ghost"+(i===cur?" on":"");b.textContent=name;
+      if(i===cur)b.setAttribute("aria-pressed","true");
+      b.addEventListener("click",function(){
+        if(i===cur)return;
+        pending=null;$("confirm").classList.add("hidden");
+        $("sheet").value=String(i);loadSheet();openList();
+      });
+      h.appendChild(b);
+    });
+  }
+  function openList(){
+    var f=$("lflow"); f.innerHTML="";
+    items.forEach(function(it){var li=document.createElement("li");var parts=[it.key,it.second].filter(Boolean);
+      if(!parts.length)parts=["(empty)"];
+      parts.forEach(function(p){var d=document.createElement("div");d.textContent=p;li.appendChild(d)});
+      if(it.seen)li.classList.add("seen");
+      if(it.done)li.classList.add("done");
+      li.tabIndex=0;li.setAttribute("role","button");
+      li.addEventListener("click",function(){ask(it,li)});
+      li.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();ask(it,li)}});f.appendChild(li)});
+    var o=$("col").selectedOptions[0];
+    buildSheetBtns();var unused=(o?o.textContent:"")+" · "+items.length+(items.length===1?" cell":" cells");
+    $("lstage").classList.remove("hidden");document.body.style.overflow="hidden";
+    try{$("ldate").textContent=new Date().toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}catch(e){$("ldate").textContent=new Date().toDateString()}
+    fitList();$("lclose").focus();
+  }
+  var pending=null;
+  function ask(it,li){
+    pending={it:it,li:li};
+    $("cname").textContent=it.val||"(empty)";
+    $("confirm").classList.remove("hidden");$("cyes").focus();
+  }
+  function endAsk(yes){
+    if(pending){
+      if(yes){pending.it.done=true;pending.it.seen=true;pending.li.classList.add("done","seen")}
+      else if(yes===false&&pending.it.seen){pending.it.done=false;pending.it.seen=false;pending.li.classList.remove("done","seen")}
+      var li=pending.li;pending=null;
+      $("confirm").classList.add("hidden");li.focus();
+    }
+  }
+  $("cyes").addEventListener("click",function(){endAsk(true)});
+  $("cno").addEventListener("click",function(){endAsk(false)});
+  $("confirm").addEventListener("click",function(e){if(e.target===$("confirm"))endAsk(null)});
+  function closeList(){
+    pending=null;$("confirm").classList.add("hidden");
+    $("lstage").classList.add("hidden");document.body.style.overflow="";
+    try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}
+  }
+  $("showlist").addEventListener("click",openList);
+  $("lclose").addEventListener("click",closeList);
+  $("lfull").addEventListener("click",function(){
+    try{var s=$("lstage");if(document.fullscreenElement)document.exitFullscreen();else s.requestFullscreen()}catch(e){}
+  });
+  document.addEventListener("fullscreenchange",function(){if(!$("lstage").classList.contains("hidden"))setTimeout(fitList,100)});
+
+  /* ---- stage ---- */
+  function fit(){
+    var el=$("cell"), t=el.textContent;
+    var maxW=el.clientWidth-el.clientWidth*0.12, maxH=el.clientHeight*0.9;
+    var size=Math.min(el.clientHeight*0.5, 320), min=18;
+    el.style.fontSize=size+"px";
+    while(size>min&&(el.scrollHeight>maxH||el.scrollWidth>maxW+1)){size-=Math.max(2,size*0.06);el.style.fontSize=size+"px"}
+  }
+  function show(){
+    if(!items.length)return;
+    var it=items[idx];
+    $("cell").textContent=it.val||"(empty)";
+    $("pos").textContent="Row "+it.row+" · "+(idx+1)+" of "+items.length;
+    var o=$("col").selectedOptions[0]; $("colname").textContent=o?o.textContent:"";
+    fit(); resetProg();
+  }
+  function go(d){if(!items.length)return;idx=(idx+d+items.length)%items.length;show()}
+  function resetProg(){started=Date.now();$("prog").style.width="0"}
+  function play(on){
+    clearInterval(timer);clearInterval(tick);timer=tick=null;
+    $("play").textContent=on?"Pause":"Play";
+    if(on){
+      var ms=+$("secs").value*1000; resetProg();
+      timer=setInterval(function(){go(1)},ms);
+      tick=setInterval(function(){$("prog").style.width=Math.min(100,(Date.now()-started)/ms*100)+"%"},100);
+    }else{$("prog").style.width="0"}
+  }
+  function openStage(k){idx=k||0;$("stage").classList.remove("hidden");document.body.style.overflow="hidden";show();$("close").focus()}
+  function closeStage(){
+    play(false);$("stage").classList.add("hidden");document.body.style.overflow="";
+    try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}
+  }
+
+  $("file").addEventListener("change",function(e){
+    var f=e.target.files[0]; if(!f)return;
+    var r=new FileReader();
+    r.onload=function(){load(new Uint8Array(r.result))};
+    r.onerror=function(){showErr("That file couldn’t be opened.")};
+    r.readAsArrayBuffer(f);
+  });
+  var drop=$("drop");
+  ["dragover","dragenter"].forEach(function(n){drop.addEventListener(n,function(e){e.preventDefault();drop.classList.add("over")})});
+  ["dragleave","drop"].forEach(function(n){drop.addEventListener(n,function(e){e.preventDefault();drop.classList.remove("over")})});
+  drop.addEventListener("drop",function(e){
+    var f=e.dataTransfer.files[0]; if(!f)return;
+    var r=new FileReader(); r.onload=function(){load(new Uint8Array(r.result))}; r.readAsArrayBuffer(f);
+  });
+  $("sample").addEventListener("click",function(){
+    var data=[["Task","Owner","Status"],["Order stickers","Priya","Done"],["Book the venue","Marcus","In progress"],["Send invites","Priya","To do"],["Print name badges","Jo","To do"],["Test the projector","Marcus","To do"],["Buy coffee","Jo","Done"]];
+    var w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet(data),"Event plan");
+    load(XLSX.write(w,{type:"array",bookType:"xlsx"}));
+  });
+  $("sheet").addEventListener("change",loadSheet);
+  $("col").addEventListener("change",render);
+  $("col2").addEventListener("change",render);
+  $("hdr").addEventListener("change",function(){buildCols(rows.reduce(function(m,r){return Math.max(m,r.length)},0))});
+  $("skip").addEventListener("change",render);
+  $("startrow").addEventListener("input",render);
+  $("stopletter").addEventListener("input",render);
+  $("present").addEventListener("click",function(){openStage(0)});
+  $("copy").addEventListener("click",function(){
+    var t=items.map(function(i){return i.val}).join("\n"),b=$("copy");
+    var done=function(){b.textContent="Copied";setTimeout(function(){b.textContent="Copy column"},1500)};
+    try{navigator.clipboard.writeText(t).then(done,function(){b.textContent="Copy blocked"})}catch(e){b.textContent="Copy blocked"}
+  });
+  $("close").addEventListener("click",closeStage);
+  $("prev").addEventListener("click",function(){go(-1)});
+  $("next").addEventListener("click",function(){go(1)});
+  $("cell").addEventListener("click",function(){go(1)});
+  $("play").addEventListener("click",function(){play(!timer)});
+  $("secs").addEventListener("change",function(){if(timer)play(true)});
+  $("full").addEventListener("click",function(){
+    try{var s=$("stage");if(document.fullscreenElement)document.exitFullscreen();else s.requestFullscreen()}catch(e){}
+  });
+  document.addEventListener("keydown",function(e){
+    if(!$("lstage").classList.contains("hidden")){if(e.key==="Escape"){if(!$("confirm").classList.contains("hidden"))endAsk(null);else closeList()}return}
+    if($("stage").classList.contains("hidden"))return;
+    if(e.key==="ArrowRight"||e.key==="ArrowDown"){e.preventDefault();go(1)}
+    else if(e.key==="ArrowLeft"||e.key==="ArrowUp"){e.preventDefault();go(-1)}
+    else if(e.key===" "&&e.target.tagName!=="BUTTON"&&e.target.tagName!=="SELECT"){e.preventDefault();play(!timer)}
+    else if(e.key==="Escape"){closeStage()}
+  });
+  window.addEventListener("resize",function(){
+    if(!$("stage").classList.contains("hidden"))fit();
+    if(!$("lstage").classList.contains("hidden"))fitList();
+  });
+})();
+</script>
+</body>
+</html>
