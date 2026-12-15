@@ -55,6 +55,9 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
 .list .n{color:var(--muted);min-width:2.5em;text-align:right;font-variant-numeric:tabular-nums}
 .list .v{overflow-wrap:anywhere}
 .tbox{margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+#lnote{margin:0;padding:0 24px 8px;text-align:center;color:#9db8ae;font-size:.9rem}
+#cerr{color:#b3261e;margin:-10px 0 14px;font-size:.95rem;overflow-wrap:anywhere}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) #cerr{color:#ff9d94}}
 .hidden{display:none!important}
 #stage{position:fixed;inset:0;background:var(--stage);color:var(--stage-ink);display:flex;flex-direction:column;z-index:10;
   padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
@@ -142,11 +145,13 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
     <span><button class="btn ghost" id="lfull" type="button">Full screen</button> <button class="btn ghost" id="lclose" type="button">Close</button></span>
   </div>
   <h2 id="ldate"></h2>
+  <p id="lnote"></p>
   <div id="lbody"><ol id="lflow"></ol></div>
   <div id="confirm" class="hidden" role="alertdialog" aria-modal="true" aria-labelledby="ctitle">
     <div class="box">
       <h2 id="ctitle">Are you sure?</h2>
       <p id="cname"></p>
+      <p id="cerr"></p>
       <div class="btns"><button class="btn" id="cyes" type="button">Yes</button><button class="btn ghost" id="cno" type="button">No</button></div>
     </div>
   </div>
@@ -173,6 +178,7 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
 <script>
 (function(){
   var $ = function(id){return document.getElementById(id)};
+  var ctx=null, attCol=-1, attLabel="", attMsg="";
   var wb=null, rows=[], items=[], idx=0, timer=null, tick=null, started=0;
 
   function colLetter(n){var s="";n++;while(n>0){var m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s}
@@ -183,7 +189,7 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
     tenantId:"ae46cbb4-7e1a-4aea-8868-fe577a652472",
     fileLink:""   /* optional: paste the Teams file link here to prefill the box */
   };
-  var SCOPES=["Files.Read.All"], msalApp=null;
+  var SCOPES=["Files.ReadWrite.All"], msalApp=null;
 
   function msalReady(){
     if(location.protocol!=="https:"&&location.hostname!=="localhost"){showErr("Open this page from its own web address (starting https://), not from a preview inside Claude or a file on your computer. Microsoft sign-in only works from a registered address. (This page thinks its address is: "+location.href.slice(0,80)+")");return false}
@@ -229,6 +235,12 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
       return r.json().catch(function(){return {}}).then(function(j){throw new Error((j.error&&j.error.message)||("Microsoft Graph request failed ("+r.status+")"))});
     });
   }
+  function graphPatch(path,token,body){
+    return fetch("https://graph.microsoft.com/v1.0"+path,{method:"PATCH",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body)}).then(function(r){
+      if(r.ok)return r.json();
+      return r.json().catch(function(){return {}}).then(function(j){throw new Error((j.error&&j.error.message)||("Saving failed ("+r.status+")"))});
+    });
+  }
   function encodeShare(url){
     return "u!"+btoa(unescape(encodeURIComponent(url))).replace(/=+$/,"").replace(/\//g,"_").replace(/\+/g,"-");
   }
@@ -260,6 +272,7 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
       tStatus("Reading the sheets…");
       return graph(base+"/worksheets?$select=id,name,visibility",token).then(function(ws){
         var sheets=ws.value.filter(function(s){return s.visibility==="Visible"});
+        var ids={};sheets.forEach(function(s){ids[s.name.slice(0,31)]=s.id});ctx={base:base,ids:ids};
         return Promise.all(sheets.map(function(s){
           return graph(base+"/worksheets/"+encodeURIComponent(s.id)+"/usedRange(valuesOnly=true)?$select=address,text",token)
             .then(function(u){return {name:s.name,aoa:padRange(u.address,u.text)}});
@@ -280,7 +293,7 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
   (function(){
     var sv="";try{sv=localStorage.getItem("teamsLink")||""}catch(e){}
     $("tlink").value=CONFIG.fileLink||sv;
-    tStatus("Page version 8");
+    tStatus("Page version 9");
     $("tload").addEventListener("click",fromTeams);
     $("tout").addEventListener("click",function(){
       if(!msalReady())return;
@@ -362,17 +375,39 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
     render();
   }
 
+  function dateHit(t,d){
+    t=String(t==null?"":t).toLowerCase(); if(!t.trim())return false;
+    var dd=d.getDate(), mi=d.getMonth(), yr=d.getFullYear();
+    var months=["january","february","march","april","may","june","july","august","september","october","november","december"];
+    var p2=function(n){return (n<10?"0":"")+n};
+    if(t.indexOf(yr+"-"+p2(mi+1)+"-"+p2(dd))>-1)return true;
+    var numRe=new RegExp("(^|\\D)0?"+dd+"[./\\- ]0?"+(mi+1)+"(\\D|$)");
+    if(numRe.test(t))return true;
+    var dayRe=new RegExp("(^|\\D)0?"+dd+"(st|nd|rd|th)?(\\D|$)");
+    return (t.indexOf(months[mi])>-1||t.indexOf(months[mi].slice(0,3))>-1)&&dayRe.test(t);
+  }
+  function computeAtt(){
+    attCol=-1;attLabel="";attMsg="";
+    var hdr=rows[2]||[], now=new Date();
+    for(var c=9;c<hdr.length;c++){
+      if(dateHit(hdr[c],now)){attCol=c+1;attLabel=String(hdr[c]).trim();break}
+    }
+    if(attCol<0)attMsg="Couldn’t find today’s date in row 3 (from column J), so ticks can’t be saved to the sheet.";
+  }
+
   function render(){
     var i=+$("col").value, j=+$("col2").value, skip=$("skip").checked;
     var sr=parseInt($("startrow").value,10);
     var start=(sr>=1)?sr-1:($("hdr").checked?1:0);
+    computeAtt();
     items=[];
     for(var r=start;r<rows.length;r++){
       var cell=function(c){var x=(rows[r]||[])[c];return x==null?"":String(x).trim()};
       var v=cell(i);
       if(j>=0){var w=cell(j);v=(v&&w)?v+", "+w:(v||w)}
       if(skip&&v==="")continue;
-      items.push({row:r+1,val:v,key:cell(i),second:(j>=0?w:"")});
+      var isA=attCol>=0&&String((rows[r]||[])[attCol]==null?"":rows[r][attCol]).trim().toUpperCase()==="A";
+      items.push({row:r+1,val:v,key:cell(i),second:(j>=0?w:""),seen:isA,done:isA});
     }
     var L=($("stopletter").value||"").trim().toLowerCase(), cut=false;
     if(L){var last=-1;items.forEach(function(it,k){if(it.key.toLowerCase().indexOf(L)===0)last=k});if(last>=0){items=items.slice(0,last+1);cut=true}}
@@ -430,21 +465,46 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
     buildSheetBtns();var unused=(o?o.textContent:"")+" · "+items.length+(items.length===1?" cell":" cells");
     $("lstage").classList.remove("hidden");document.body.style.overflow="hidden";
     try{$("ldate").textContent=new Date().toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}catch(e){$("ldate").textContent=new Date().toDateString()}
+    $("lnote").textContent=attCol>=0?(ctx?"Ticks are saved to column "+colLetter(attCol)+" for “"+attLabel+"”.":"Ticks stay on this screen only (this file was not loaded from Teams)."):(ctx?attMsg:"");
     fitList();$("lclose").focus();
   }
   var pending=null;
   function ask(it,li){
-    pending={it:it,li:li};
+    pending={it:it,li:li};$("cerr").textContent="";$("cyes").disabled=false;$("cno").disabled=false;
     $("cname").textContent=it.val||"(empty)";
     $("confirm").classList.remove("hidden");$("cyes").focus();
   }
+  function setMark(it,li,on){it.done=on;it.seen=on;li.classList.toggle("done",on);li.classList.toggle("seen",on)}
+  function saveMark(it,val){
+    if(!ctx)return Promise.resolve();
+    if(attCol<0)return Promise.reject(new Error(attMsg));
+    var name=wb.SheetNames[+$("sheet").value], id=ctx.ids[name];
+    if(!id)return Promise.reject(new Error("Couldn’t match this sheet in the workbook."));
+    var addr=colLetter(attCol)+it.row;
+    return getToken().then(function(token){
+      return graphPatch(ctx.base+"/worksheets/"+encodeURIComponent(id)+"/range(address='"+addr+"')",token,{values:[[val]]});
+    }).then(function(){
+      var r=rows[it.row-1]; if(!r){r=rows[it.row-1]=[]}
+      while(r.length<=attCol)r.push("");
+      r[attCol]=val;
+    });
+  }
   function endAsk(yes){
-    if(pending){
-      if(yes){pending.it.done=true;pending.it.seen=true;pending.li.classList.add("done","seen")}
-      else if(yes===false&&pending.it.seen){pending.it.done=false;pending.it.seen=false;pending.li.classList.remove("done","seen")}
-      var li=pending.li;pending=null;
-      $("confirm").classList.add("hidden");li.focus();
-    }
+    if(!pending)return;
+    var p=pending, it=p.it, li=p.li;
+    var close=function(){
+      if(pending&&pending!==p)return;
+      pending=null;$("confirm").classList.add("hidden");
+      $("cyes").disabled=false;$("cno").disabled=false;$("cerr").textContent="";li.focus();
+    };
+    if(yes===null||(yes===true&&it.seen)||(yes===false&&!it.seen)){close();return}
+    var on=yes===true;
+    $("cerr").textContent="";$("cyes").disabled=true;$("cno").disabled=true;$("cname").textContent="Saving…";
+    saveMark(it,on?"A":"").then(function(){setMark(it,li,on);close()}).catch(function(e){
+      $("cname").textContent=it.val||"(empty)";
+      $("cerr").textContent="Couldn’t save to the spreadsheet: "+((e&&(e.message||e.errorMessage))||"unknown error")+" Nothing was changed.";
+      $("cyes").disabled=false;$("cno").disabled=false;
+    });
   }
   $("cyes").addEventListener("click",function(){endAsk(true)});
   $("cno").addEventListener("click",function(){endAsk(false)});
@@ -497,7 +557,7 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
   $("file").addEventListener("change",function(e){
     var f=e.target.files[0]; if(!f)return;
     var r=new FileReader();
-    r.onload=function(){load(new Uint8Array(r.result))};
+    r.onload=function(){ctx=null;load(new Uint8Array(r.result))};
     r.onerror=function(){showErr("That file couldn’t be opened.")};
     r.readAsArrayBuffer(f);
   });
@@ -506,12 +566,12 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
   ["dragleave","drop"].forEach(function(n){drop.addEventListener(n,function(e){e.preventDefault();drop.classList.remove("over")})});
   drop.addEventListener("drop",function(e){
     var f=e.dataTransfer.files[0]; if(!f)return;
-    var r=new FileReader(); r.onload=function(){load(new Uint8Array(r.result))}; r.readAsArrayBuffer(f);
+    var r=new FileReader(); r.onload=function(){ctx=null;load(new Uint8Array(r.result))}; r.readAsArrayBuffer(f);
   });
   $("sample").addEventListener("click",function(){
     var data=[["Task","Owner","Status"],["Order stickers","Priya","Done"],["Book the venue","Marcus","In progress"],["Send invites","Priya","To do"],["Print name badges","Jo","To do"],["Test the projector","Marcus","To do"],["Buy coffee","Jo","Done"]];
     var w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet(data),"Event plan");
-    load(XLSX.write(w,{type:"array",bookType:"xlsx"}));
+    ctx=null;load(XLSX.write(w,{type:"array",bookType:"xlsx"}));
   });
   $("sheet").addEventListener("change",loadSheet);
   $("col").addEventListener("change",render);
