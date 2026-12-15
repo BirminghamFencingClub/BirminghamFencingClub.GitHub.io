@@ -250,7 +250,11 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
     var token;
     getToken().then(function(t){
       token=t;tStatus("Finding the file…");
-      return graph("/shares/"+encodeShare(link)+"/driveItem",token);
+      var tries=[link], bare=link.split(/[?#]/)[0];
+      if(bare!==link)tries.push(bare);
+      return tries.reduce(function(p,u){
+        return p.catch(function(){return graph("/shares/"+encodeShare(u)+"/driveItem",token)});
+      },Promise.reject(new Error("start")));
     }).then(function(item){
       var base="/drives/"+item.parentReference.driveId+"/items/"+item.id+"/workbook";
       tStatus("Reading the sheets…");
@@ -276,7 +280,7 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
   (function(){
     var sv="";try{sv=localStorage.getItem("teamsLink")||""}catch(e){}
     $("tlink").value=CONFIG.fileLink||sv;
-    tStatus("Page version 6");
+    tStatus("Page version 8");
     $("tload").addEventListener("click",fromTeams);
     $("tout").addEventListener("click",function(){
       if(!msalReady())return;
@@ -290,7 +294,7 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
   function sheetForDate(d){
     var dd=d.getDate(), mi=d.getMonth(), yr=d.getFullYear();
     var days=["sunday","monday","tuesday","wednesday","thursday","friday","saturday"];
-    var abbrs=[["sun"],["mon"],["tue","tues"],["wed","weds"],["thu","thur","thurs"],["fri"],["sat"]];
+    var abbrs=[["sun"],["mon"],["tue","tues","tu"],["wed","weds"],["thu","thur","thurs","th"],["fri"],["sat","sa"]];
     var months=["january","february","march","april","may","june","july","august","september","october","november","december"];
     var names=wb.SheetNames.map(function(s){return s.toLowerCase()});
     var k,i;
