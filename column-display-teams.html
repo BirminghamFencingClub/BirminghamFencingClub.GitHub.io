@@ -126,6 +126,7 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
       <label class="f">Then add, after a comma<select id="col2"></select></label>
       <label class="chk"><input type="checkbox" id="hdr" checked> First row is a header</label>
       <label class="chk"><input type="checkbox" id="skip" checked> Skip empty cells</label>
+      <label class="chk"><input type="checkbox" id="hideinact" checked> Hide rows marked Inactive in column E</label>
       <label class="f">Start at row<input type="number" id="startrow" min="1" step="1" value="4" style="width:90px;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px"></label>
       <label class="f">Stop after last entry starting with<input type="text" id="stopletter" maxlength="1" value="Z" style="width:90px;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px"></label>
     </div>
@@ -293,7 +294,7 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
   (function(){
     var sv="";try{sv=localStorage.getItem("teamsLink")||""}catch(e){}
     $("tlink").value=CONFIG.fileLink||sv;
-    tStatus("Page version 9");
+    tStatus("Page version 10");
     $("tload").addEventListener("click",fromTeams);
     $("tout").addEventListener("click",function(){
       if(!msalReady())return;
@@ -400,12 +401,14 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
     var sr=parseInt($("startrow").value,10);
     var start=(sr>=1)?sr-1:($("hdr").checked?1:0);
     computeAtt();
+    var hideInact=$("hideinact").checked;
     items=[];
     for(var r=start;r<rows.length;r++){
       var cell=function(c){var x=(rows[r]||[])[c];return x==null?"":String(x).trim()};
       var v=cell(i);
       if(j>=0){var w=cell(j);v=(v&&w)?v+", "+w:(v||w)}
       if(skip&&v==="")continue;
+      if(hideInact&&/inactive/i.test(cell(4)))continue;
       var isA=attCol>=0&&String((rows[r]||[])[attCol]==null?"":rows[r][attCol]).trim().toUpperCase()==="A";
       items.push({row:r+1,val:v,key:cell(i),second:(j>=0?w:""),seen:isA,done:isA});
     }
@@ -578,6 +581,7 @@ select{background:var(--surface);border:1px solid var(--line);border-radius:10px
   $("col2").addEventListener("change",render);
   $("hdr").addEventListener("change",function(){buildCols(rows.reduce(function(m,r){return Math.max(m,r.length)},0))});
   $("skip").addEventListener("change",render);
+  $("hideinact").addEventListener("change",render);
   $("startrow").addEventListener("input",render);
   $("stopletter").addEventListener("input",render);
   $("present").addEventListener("click",function(){openStage(0)});
